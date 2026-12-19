@@ -100,9 +100,9 @@ final class AppModel: ObservableObject {
     }
 
     func start() {
-        panelVisible = true
+        panelVisible = false
         isStarted = true
-        systemMetrics.start(interval: 1)
+        systemMetrics.start(interval: 5)
         monitor.onRunningChanged = { [weak self] running in
             self?.handleCodexRunningChanged(running)
         }

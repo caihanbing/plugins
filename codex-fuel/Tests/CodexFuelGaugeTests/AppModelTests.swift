@@ -6,8 +6,8 @@ import Testing
 @Suite("App model system monitoring")
 @MainActor
 struct AppModelTests {
-    @Test("Starting the app shows the panel and starts system metrics at one second")
-    func startsVisibleWithForegroundSampling() {
+    @Test("Starting the app keeps the panel hidden and samples every five seconds")
+    func startsHiddenWithBackgroundSampling() {
         let client = FakeCodexClient()
         let monitor = FakeCodexLifecycleMonitor()
         let metrics = FakeSystemMetricsSampler()
@@ -15,16 +15,16 @@ struct AppModelTests {
 
         model.start()
 
-        #expect(model.panelVisible)
-        #expect(metrics.startedIntervals == [1])
+        #expect(!model.panelVisible)
+        #expect(metrics.startedIntervals == [5])
         #expect(!model.codexRunning)
 
         model.stop()
         #expect(metrics.stopCount == 1)
     }
 
-    @Test("Hiding the panel switches metrics to five second sampling")
-    func hidesWithBackgroundSampling() {
+    @Test("Toggling the panel switches between foreground and background sampling")
+    func togglesSamplingWithPanelVisibility() {
         let metrics = FakeSystemMetricsSampler()
         let model = AppModel(
             client: FakeCodexClient(),
@@ -35,12 +35,15 @@ struct AppModelTests {
 
         model.start()
         model.togglePanel()
+        #expect(model.panelVisible)
 
+        model.togglePanel()
         #expect(!model.panelVisible)
-        #expect(metrics.intervalChanges == [5])
+        #expect(metrics.intervalChanges == [1, 5])
+        model.stop()
     }
 
-    @Test("Codex lifecycle does not force a manually hidden panel visible")
+    @Test("Codex lifecycle does not force a hidden panel visible")
     func codexLifecycleDoesNotShowHiddenPanel() {
         let client = FakeCodexClient()
         let monitor = FakeCodexLifecycleMonitor()
@@ -48,7 +51,6 @@ struct AppModelTests {
         let model = AppModel(client: client, monitor: monitor, systemMetrics: metrics, launchAgentController: FakeLaunchAgentController())
 
         model.start()
-        model.togglePanel()
         monitor.emit(running: true)
 
         #expect(!model.panelVisible)
@@ -66,6 +68,7 @@ struct AppModelTests {
         )
 
         model.start()
+        model.togglePanel()
         monitor.emit(running: true)
         monitor.emit(running: false)
 

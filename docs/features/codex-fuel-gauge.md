@@ -4,13 +4,13 @@
 <!-- feature-title: 油表盘插件 -->
 <!-- feature-aliases: codex油表盘 -->
 <!-- feature-status: active -->
-<!-- feature-summary: 登录后常驻显示 Codex 额度与本机 CPU、内存、网络实时状态及应用 Top 5 的菜单栏悬浮仪表台。 -->
-<!-- last-verified: 2026-10-20 -->
-<!-- code-basis: HEAD bcf7a9e2c89f; worktree-digest sha256:051b9925d761aecb5ef3393fe603c075cc2554628367698ef8df43149b8c15a3 -->
+<!-- feature-summary: 菜单栏常驻显示 Codex 额度，默认隐藏的悬浮仪表台可查看本机 CPU、内存、网络及应用 Top 5。 -->
+<!-- last-verified: 2026-12-19 -->
+<!-- code-basis: impl-v2 sha256:3dcea6ea65319d02c1babc3c327fcc11587b7e4f88d84694e8219b5c8b13a9b7 -->
 
 ## 快速上下文
 
-“油表盘插件”当前实现为一个独立的 macOS 菜单栏辅助应用 `Codex Fuel Gauge`，不是注入 Codex 的内部插件。应用通过登录项在用户登录 macOS 后启动并立即显示统一悬浮仪表台；系统指标持续采样，Codex 额度通过 Codex 自带的 `app-server --stdio` 获取，Codex 启停只影响额度区域，不再影响面板可见性。
+“油表盘插件”当前实现为一个独立的 macOS 菜单栏辅助应用 `Codex Fuel Gauge`，不是注入 Codex 的内部插件。应用通过登录项在用户登录 macOS 后启动。登录自启和手动启动时悬浮仪表台均默认隐藏，可从菜单栏选择“显示油表”打开；系统指标持续采样，Codex 额度通过 Codex 自带的 `app-server --stdio` 获取，Codex 启停只影响额度区域，不再影响面板可见性。
 
 入口是 `AppDelegate` 创建的 `NSStatusItem` 和 `NSPanel`。额度和系统指标快照只保存在内存，窗口位置、首次登录项注册尝试、用户禁用标记和 Top 5 当前指标保存在 `UserDefaults`；标题行提供专用拖动区域，正文保留在纵向 `ScrollView` 中。临时签名环境的登录项 fallback 写入用户级 `~/Library/LaunchAgents/com.codexfuelgauge.app.plist`。应用不读取或复制 `~/.codex/auth.json`，也不包含服务端部署组件。构建目标为 macOS 14+，本地打包产物位于 `codex-fuel/dist/CodexFuelGauge.app`。
 
@@ -19,7 +19,7 @@
 ### 目标
 
 - 展示当前 Codex 账户额度窗口的剩余百分比；单窗口使用汽车油表，多个窗口使用带窗口标签的并排额度卡。
-- 登录后持续展示 CPU、内存、网络总览及按 CPU/内存/网络切换的应用 Top 5。
+- 登录后持续采样，打开面板可查看 CPU、内存、网络总览及按 CPU/内存/网络切换的应用 Top 5。
 - 在 Codex 启动、退出和连接异常时同步额度区域及菜单栏状态，不改变系统仪表台生命周期。
 - 兼容 App Server 返回的单额度桶、多额度桶以及 `primary`/`secondary` 窗口。
 - 支持菜单栏操作、手动刷新、重新连接、登录项开关和窗口位置记忆。
@@ -51,15 +51,15 @@
 - 主油表值始终由当前内存快照中最小的 `remainingPercent` 决定；`remainingPercent` 会被限制在 `0…100`。
 - App Server 子进程的读写在专用串行队列中执行，UI 状态更新在主 actor 上执行。
 - 系统采样在独立串行队列执行，单项系统指标失败不能阻断其他指标。
-- 退出 Codex 后只停止 App Server、清空额度快照并显示等待状态；悬浮面板继续可见，系统采样继续运行。
+- 退出 Codex 后只停止 App Server、清空额度快照并显示等待状态；悬浮面板可见性不变，系统采样继续运行。
 
 ## 业务行为
 
-- 用户登录 macOS 后应用自动启动，菜单栏图标常驻并立即显示统一仪表台；Codex 未运行时额度区域显示“等待 Codex 启动”，CPU/内存/网络继续更新。
+- 用户登录 macOS 后应用自动启动，菜单栏图标常驻，悬浮仪表台默认隐藏；Codex 未运行时额度区域显示“等待 Codex 启动”，CPU/内存/网络继续更新。
 - 应用启动时会检查已有的 `com.openai.codex` 进程；若已运行则建立 App Server 连接，但不会改变面板当前可见性。
 - 额度读取成功后，菜单栏按窗口时长升序显示百分比（例如 `73% | 91%`）；单窗口悬浮窗显示油表，双窗口悬浮窗显示带 `5 小时窗口`/`7 天窗口` 标签的额度卡、套餐标签、连接状态、系统总览和可切换的应用 Top 5。
 - 点击菜单栏可以显示/隐藏油表、刷新或重连 Codex；隐藏面板后系统采样降为每 5 秒，Codex 启动不会强制重新显示。
-- Codex 终止通知到达后，应用取消待执行的额度重连、停止 App Server、清空额度快照并回到“等待 Codex 启动”，面板保持可见。
+- Codex 终止通知到达后，应用取消待执行的额度重连、停止 App Server、清空额度快照并回到“等待 Codex 启动”，面板可见性不变。
 - 应用启动时会读取当前登录项状态；在状态为 `notRegistered` 或 `notFound` 且用户未禁用时尝试注册，失败后下次启动仍会重试。合法签名使用 `SMAppService.mainApp`，状态为 `notFound` 的临时签名环境写入用户级 LaunchAgent；如果状态为 `requiresApproval`，菜单栏提供打开系统登录项设置的入口。环境变量 `CODEX_FUEL_GAUGE_DISABLE_LOGIN_ITEM=1` 仅用于冒烟测试时跳过自动注册。
 - Codex 可执行文件按顺序尝试 bundle identifier 对应应用及固定 ChatGPT 应用路径中的新版 `Contents/Resources/codex-cli/bin/codex` wrapper、`Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex` 嵌套二进制和旧版 `Contents/Resources/codex`，最后尝试 `/opt/homebrew/bin/codex` 和 `/usr/local/bin/codex`。
 - 系统指标采样前台每秒、隐藏每 5 秒；网络 Top 5 使用 `/usr/bin/nettop -P -L 1 -d -x -n -s <interval> -J bytes_in,bytes_out`，每个子进程输出一个包含当前采样周期增量的 CSV block 后按采样间隔重启；网络排行按 PID 直接挂接该周期增量，不把 `-d` 字段当作累计计数器。
@@ -132,13 +132,13 @@
 ## 核心流程
 
 1. `AppDelegate.applicationDidFinishLaunching` 设置 accessory activation policy，创建面板和菜单栏项，随后调用 `AppModel.start()`。
-2. `AppModel` 注册 `CodexLifecycleMonitor`、读取登录项状态并按当前状态与用户禁用标记选择 `SMAppService.mainApp` 或用户级 LaunchAgent，显示面板并启动系统采样和 30 秒额度定时器。
+2. `AppModel` 注册 `CodexLifecycleMonitor`、读取登录项状态并按当前状态与用户禁用标记选择 `SMAppService.mainApp` 或用户级 LaunchAgent，保持面板隐藏并启动 5 秒间隔的系统采样和 30 秒额度定时器。
 3. 监测到 Codex 已运行或收到启动通知后，`AppModel.connect()` 调用 `CodexBinaryLocator.locate()`，设置 `connecting` 并要求 `CodexAppServerClient` 启动子进程；面板可见性不变。
 4. 客户端在串行队列中发送初始化握手和 `account/rateLimits/read`；完整 JSON 行进入解析器，初始化成功更新连接状态，额度响应替换 `RateLimitSnapshot`。
 5. `SystemMetricsSampler` 发布 CPU、内存、网卡总速率和应用聚合快照；SwiftUI 在方案 A 中重绘三张总览卡和所选 Top 5。
 6. `AppModel` 在主 actor 上合并额度/系统状态；手动刷新或实时通知更新额度，系统采样异常只影响对应来源并显示过期/不可用状态。
 7. 标题拖动句柄首次收到手势更新时记录窗口起点，后续按 translation 调用 `NSWindow.setFrameOrigin`；窗口移动通知由 `windowDidMove` 写入 `UserDefaults` 的 `floatingPanelOrigin`，下次启动时恢复。
-8. Codex 终止后取消额度重连、停止 App Server、清空额度快照并回到等待状态；面板继续显示系统仪表台。
+8. Codex 终止后取消额度重连、停止 App Server、清空额度快照并回到等待状态；面板可见性不变，系统采样继续。
 
 ## 异常与边界条件
 
@@ -152,7 +152,7 @@
 - 只有一个窗口、缺少 secondary、credits 或 reset 时间 — 额度卡只展示已存在字段，其余显示“未知”或不显示 — 不阻断主油表。
 - 实时通知省略已有字段 — 桶合并逻辑保留现有窗口元数据和套餐 — 当前只更新通知携带的新值。
 - 登录项状态为 `requiresApproval` — 菜单提供系统设置入口 — 需要用户在 macOS 设置中批准，代码不会绕过系统权限。
-- 用户手动隐藏面板 — `panelVisible` 变为 false，当前运行期间 Codex 启动不会强制显示，系统采样降为 5 秒 — 下次应用启动时恢复默认显示。
+- 用户手动隐藏面板 — `panelVisible` 变为 false，当前运行期间 Codex 启动不会强制显示，系统采样降为 5 秒 — 每次启动均默认隐藏，不恢复上次可见性。
 - `nettop` 启动失败或异常退出 — 网卡总速率仍可用，网络 Top 5 显示不可用原因并按退避计划重启 — 不请求管理员权限。
 - `nettop` 周期增量、重复表头、损坏行或进程退出 — 每个 CSV block 只使用当前周期增量，解析器跳过损坏行，进程样本按 PID 关联 — 不发布异常尖峰或跨周期重复累计。
 - CPU、内存或网卡计数读取失败 — 保留其他指标和最后有效快照 — 超过两个预期周期没有新值时标记对应来源过期。
@@ -201,6 +201,8 @@
 
 ### 已执行
 
+- 2026-12-19，HEAD `870f666`，工作树含未提交改动。使用构建脚本的 Swift 环境执行 `swift test --disable-sandbox --skip CodexAppServerClientTests`，54 项通过。全量测试中模拟 App Server 握手超过 60 秒，手动结束测试进程。安装版手动启动和 LaunchAgent 拉起后，CoreGraphics 均未检测到该进程的屏上窗口，额度子进程已启动。
+
 - `feature_docs.py validate --mode structural`、`validate-contract` — 2026-09-14 通过；档案结构、元数据和合同校验通过。
 - `feature_docs.py validate --mode fresh` — 2026-09-14 通过；档案绑定当前 HEAD `2bf5d47542da` 和无实现工作树改动的 digest。
 - `codex-fuel/scripts/test.sh` — 2026-09-14 按档案命令复跑，在 manifest 阶段因 `.build/module-cache-compat` 缓存引用旧路径 `/Users/caihanbing/dev/codex-fuel` 而失败。
@@ -231,7 +233,7 @@
 - **无需操作的服务**：Codex 桌面应用本身无需重新构建或部署；本地没有数据库、队列消费者、缓存服务或相邻后端服务。
 - **操作顺序**：在仓库根目录运行 `codex-fuel/scripts/package_app.sh` → 运行 `codex-fuel/scripts/install_local.sh` → 注销并重新登录 macOS（或打开已安装 app 验证面板）→ 执行指标与 Codex 启停回归；不需要迁移或服务重启。
 - **前置条件**：macOS 14+、Swift 6/Command Line Tools、已安装并登录 Codex 桌面应用、系统存在 `/usr/bin/nettop`；无数据库迁移、配置中心开关、缓存清理、消息消费者或测试数据准备；正式签名环境若提示 `requiresApproval`，先在系统登录项设置批准应用；临时签名环境确认 `~/Library/LaunchAgents/com.codexfuelgauge.app.plist` 存在。
-- **回归步骤与预期结果**：① 运行安装脚本并打开 `~/Applications/CodexFuelGauge.app`，确认进程持续运行且 `~/Library/LaunchAgents/com.codexfuelgauge.app.plist` 的路径指向已安装 app；② 注销/重新登录或重启 macOS，确认 LaunchAgent 自动拉起 app；③ 登录后面板立即显示 CPU/内存/网络卡片和 CPU Top 5；④ Codex 未运行时额度显示等待，系统卡片仍每秒更新；⑤ 启动 Codex，额度区域连接并显示油表，面板不重复弹出；⑥ 确认顶部菜单下拉列表不包含额度详情按钮；⑦ 切换 CPU/内存/网络 Top 5，应用名、图标、数值和排序更新，选择下次启动保留；⑧ 隐藏面板后采样降为每 5 秒，再显示时恢复每秒；⑨ 拖动面板、切换 Space 后内容和位置保持；⑩ 关闭 Codex，额度清空并回到等待状态，面板和系统指标保持；⑪ 结束/阻断 nettop，网络 Top 5 显示降级信息，网卡总速率和 CPU/内存仍可用，恢复后排行回归；⑫ 睡眠后唤醒，短暂显示采样中，随后重新出现稳定指标；⑬ 连续观察 60 秒，油表盘和 nettop 合计平均 CPU 不超过单核 3%，油表盘内存不超过 150 MB。
+- **回归步骤与预期结果**：① 运行安装脚本并打开 `~/Applications/CodexFuelGauge.app`，确认进程持续运行且 `~/Library/LaunchAgents/com.codexfuelgauge.app.plist` 的路径指向已安装 app；② 注销/重新登录或重启 macOS，确认 LaunchAgent 自动拉起 app；③ 登录后仅显示菜单栏项，点击“显示油表”后面板显示 CPU/内存/网络卡片和 CPU Top 5；④ Codex 未运行时额度显示等待，系统卡片仍每秒更新；⑤ 启动 Codex，额度区域连接并显示油表，面板不重复弹出；⑥ 确认顶部菜单下拉列表不包含额度详情按钮；⑦ 切换 CPU/内存/网络 Top 5，应用名、图标、数值和排序更新，选择下次启动保留；⑧ 隐藏面板后采样降为每 5 秒，再显示时恢复每秒；⑨ 拖动面板、切换 Space 后内容和位置保持；⑩ 关闭 Codex，额度清空并回到等待状态，面板和系统指标保持；⑪ 结束/阻断 nettop，网络 Top 5 显示降级信息，网卡总速率和 CPU/内存仍可用，恢复后排行回归；⑫ 睡眠后唤醒，短暂显示采样中，随后重新出现稳定指标；⑬ 连续观察 60 秒，油表盘和 nettop 合计平均 CPU 不超过单核 3%，油表盘内存不超过 150 MB。
 
 
 ## 关键决策
@@ -252,9 +254,9 @@
 
 ### 以登录项启动仪表台，以 Workspace 事件控制额度连接
 
-- **决定**：应用自身作为菜单栏登录项运行并在用户登录后显示面板；Codex 启停只驱动额度连接和额度区域状态。
+- **决定**：应用自身作为菜单栏登录项运行，每次启动均隐藏面板；Codex 启停只驱动额度连接和额度区域状态。
 - **原因**：系统资源监控不依赖 Codex，用户需要在 Codex 未运行时也能查看 CPU、内存和网络。
-- **取舍**：应用常驻和面板默认可见；换取系统监控连续性，用户可手动隐藏面板。
+- **取舍**：后台每 5 秒采样，用户从菜单栏打开面板后恢复每秒采样。
 - **证据**：`AppModel.start()`、`AppModel.handleCodexRunningChanged(_:)`、`CodexLifecycleMonitor`、`SMAppService.mainApp`、`LaunchAgentController` 和 `LSUIElement` 配置。
 
 ### 只持久化窗口/登录项元数据，不持久化额度快照
@@ -337,6 +339,14 @@
 - **后续动作**：定位 fake 子进程的 stdin/stdout/termination 清理问题，确保测试结束时关闭子进程和文件句柄，并恢复全量测试的可靠退出。
 
 ## 变更记录
+
+### 2026-12-19 — 启动时默认隐藏油表
+
+- **状态**：部分完成
+- **变化**：`AppModel.start()` 以隐藏状态启动，每 5 秒采样，打开面板后每秒采样。
+- **原因**：避免登录时悬浮窗遮挡桌面。
+- **兼容性**：手动启动同样隐藏，保留菜单栏、登录项、窗口位置及额度连接行为。
+- **验证**：`AppModelTests` 和安装版两种启动路径通过，真实重新登录未执行，模拟 App Server 握手仍超时。
 
 ### 2026-10-20 — 兼容升级后的 Codex CLI bundle 路径
 
